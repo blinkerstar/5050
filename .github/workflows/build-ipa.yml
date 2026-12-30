@@ -1,0 +1,72 @@
+name: Build 5050 IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify available Xcode
+        run: |
+          set -euo pipefail
+          DEVELOPER_DIR="$(xcode-select -p)"
+          test -d "$DEVELOPER_DIR"
+          echo "Selected developer directory: $DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -list -project ThreeOneOSFive.xcodeproj
+
+      - name: Build archive (unsigned)
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild archive \
+            -project ThreeOneOSFive.xcodeproj \
+            -scheme 3105 \
+            -configuration Release \
+            -archivePath "$PWD/build/5050.xcarchive" \
+            -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package and verify IPA
+        run: |
+          set -euo pipefail
+          APP_DIR="$PWD/build/5050.xcarchive/Products/Applications"
+          shopt -s nullglob
+          APP_PATHS=("$APP_DIR"/*.app)
+          if [ "${#APP_PATHS[@]}" -ne 1 ]; then
+            echo "Expected exactly one .app in archive; found ${#APP_PATHS[@]}"
+            printf '%s\n' "${APP_PATHS[@]}"
+            exit 1
+          fi
+          APP_PATH="${APP_PATHS[0]}"
+          EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Info.plist")"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")"
+          test -n "$EXECUTABLE"
+          test -f "$APP_PATH/$EXECUTABLE"
+          echo "Archived app: $(basename "$APP_PATH")"
+          echo "Bundle ID: $BUNDLE_ID"
+          echo "Executable: $EXECUTABLE"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_PATH/Info.plist"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          ditto "$APP_PATH" "build/Payload/$(basename "$APP_PATH")"
+          cd build
+          rm -f 5050.ipa
+          /usr/bin/zip -qry 5050.ipa Payload
+          /usr/bin/unzip -t 5050.ipa
+          test -s 5050.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 5050-unsigned-ipa
+          path: build/5050.ipa
+          if-no-files-found: error
