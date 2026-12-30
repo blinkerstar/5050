@@ -32,7 +32,9 @@ jobs:
       - name: Create unsigned IPA
         run: |
           mkdir -p build/Payload
-          cp -R build/3105.xcarchive/Products/Applications/3105.app build/Payload/
+          app_path=$(find build/3105.xcarchive/Products/Applications -maxdepth 1 -type d -name '*.app' -print -quit)
+          test -n "$app_path"
+          cp -R "$app_path" build/Payload/
           cd build
           zip -qr 3105.ipa Payload
 
